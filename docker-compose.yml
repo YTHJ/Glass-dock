@@ -1,0 +1,25 @@
+# GlassDock · Docker Compose
+# 在项目源码目录执行：docker compose up -d --build
+services:
+  glassdock:
+    build: .
+    image: glassdock:latest
+    container_name: glassdock
+    restart: unless-stopped
+    ports:
+      - "4004:4004"
+    volumes:
+      - ./data:/data
+    environment:
+      - TZ=Asia/Shanghai
+      # 反向代理（Nginx / Caddy / 飞牛反代 / 群晖反代）转发时保持默认，信任 X-Forwarded-For：
+      # - TRUST_PROXY=true
+      # 纯内网无法访问外网时可关闭 Bing 每日壁纸抓取：
+      # - BING_ENABLED=false
+      # - BING_MKT=zh-CN
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:4004/healthz"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 20s

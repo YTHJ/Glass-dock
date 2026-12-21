@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex,nofollow">
+<title>GlassDock · 管理员登录</title>
+<link rel="icon" href="/assets/favicon.ico?v={{V_ICO}}">
+<link rel="apple-touch-icon" href="/assets/apple-touch-icon.png?v={{V_TOUCH}}">
+<link rel="stylesheet" href="/assets/auth.css?v={{V_CSS}}">
+</head>
+<body class="page-login">
+<main>
+  <div class="card">
+    <img class="logo" src="/assets/logo.webp?v={{V_LOGO}}" alt="GlassDock" width="74" height="74">
+    <h1>GlassDock</h1>
+    <div class="lead">管理员登录 · 请输入管理密码</div>
+    <form id="form" novalidate>
+      <label class="fld">
+        <span>管理密码</span>
+        <input class="input" id="pw" type="password" placeholder="请输入管理密码" autocomplete="current-password" maxlength="128">
+      </label>
+      <div class="err" id="err"></div>
+      <button class="primary" id="submitBtn" type="submit">登 录</button>
+    </form>
+    <div class="meta"><span>连续输错 10 次将锁定 10 分钟</span><a href="/">返回首页</a></div>
+  </div>
+</main>
+<script type="application/json" id="boot">{{BOOT_JSON}}</script>
+<script src="/assets/auth.js?v={{V_JS}}" defer></script>
+</body>
+</html>

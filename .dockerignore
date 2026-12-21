@@ -1,0 +1,12 @@
+.git
+.github
+docs
+tests
+deploy
+data
+node_modules
+*.md
+*.log
+.env
+.DS_Store
+docker-compose.yml

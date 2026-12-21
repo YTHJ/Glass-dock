@@ -1,0 +1,220 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex,nofollow">
+<title>GlassDock · 设置</title>
+<link rel="icon" href="/assets/favicon.ico?v={{V_ICO}}">
+<link rel="apple-touch-icon" href="/assets/apple-touch-icon.png?v={{V_TOUCH}}">
+<link rel="stylesheet" href="/assets/admin.css?v={{V_CSS}}">
+</head>
+<body>
+<div class="wrap">
+  <header class="top">
+    <div class="brand">
+      <img class="logo" src="/assets/logo.webp?v={{V_LOGO}}" alt="GlassDock" width="42" height="42">
+      <div class="brand-name">GlassDock <span>设置</span></div>
+    </div>
+    <div class="top-actions">
+      <a class="btn-sm ghost" href="/" target="_blank" rel="noopener">打开首页</a>
+      <button class="btn-sm ghost" id="logoutBtn" type="button">退出登录</button>
+    </div>
+  </header>
+
+  <section class="panel">
+    <div class="panel-head">
+      <h2>按钮设置</h2>
+      <label class="inline-field">按钮数量
+        <select class="in" id="btnCount">
+          <option value="1">1</option><option value="2">2</option><option value="3">3</option><option value="4">4</option>
+          <option value="5">5</option><option value="6">6</option><option value="7">7</option><option value="8">8</option>
+          <option value="9">9</option><option value="10">10</option>
+        </select>
+      </label>
+    </div>
+    <div class="brow head">
+      <span>#</span><span>名称</span><span>链接（显示可编辑）</span><span>4 位密码</span><span></span>
+    </div>
+    <div id="btnRows"></div>
+  </section>
+
+  <section class="panel" id="theme-panel">
+    <div class="panel-head">
+      <h2>按钮风格</h2>
+      <span class="hint">默认：透明清玻璃</span>
+    </div>
+    <div class="theme-grid">
+      <label class="theme-card selected" data-theme="glass">
+        <input class="theme-radio" type="radio" name="theme" value="glass" checked>
+        <div class="theme-prev">
+          <div class="pv pv-glass"><span class="cap"><span class="lbl">我的网盘</span></span></div>
+        </div>
+        <div class="theme-meta">
+          <div>
+            <div class="theme-name">透明清玻璃 <span class="badge">默认</span></div>
+            <div class="theme-sub">通透玻璃 + 黄铜胶囊</div>
+          </div>
+          <span class="radio-dot"></span>
+        </div>
+      </label>
+      <label class="theme-card" data-theme="wood">
+        <input class="theme-radio" type="radio" name="theme" value="wood">
+        <div class="theme-prev">
+          <div class="pv pv-wood"><span>我的网盘</span></div>
+        </div>
+        <div class="theme-meta">
+          <div>
+            <div class="theme-name">实木胡桃木板</div>
+            <div class="theme-sub">实木纹理 + 立体板边 · 拟物风格</div>
+          </div>
+          <span class="radio-dot"></span>
+        </div>
+      </label>
+    </div>
+    <p class="hint">选择后首页所有按钮切换为对应样式；默认使用透明清玻璃，保存后生效。</p>
+  </section>
+
+  <section class="panel">
+    <h2>壁纸</h2>
+    <div class="wp-row">
+      <div class="wp-thumb" id="wpThumb"></div>
+      <div class="wp-side">
+        <div class="radios">
+          <label><input type="radio" name="wpmode" value="bing" id="wpModeBing"> Bing 每日壁纸</label>
+          <label><input type="radio" name="wpmode" value="custom" id="wpModeCustom"> 自定义图片</label>
+        </div>
+        <div class="upload-row">
+          <input type="file" id="wpFile" class="file-input" accept="image/jpeg,image/png,image/webp">
+          <label class="file-mock" for="wpFile">选择图片</label>
+          <span class="file-name" id="wpFileName">未选择文件</span>
+          <button class="btn-sm primary" id="wpUpload" type="button">上传并启用</button>
+        </div>
+        <p class="status" id="wpStatus"></p>
+        <p class="hint">支持 jpg / png / webp，最大 15MB。Bing 壁纸每日自动抓取并缓存在本地，失败时使用上次缓存。</p>
+      </div>
+    </div>
+  </section>
+
+  <section class="panel">
+    <h2>壁纸毛玻璃</h2>
+    <div class="slider-row">
+      <span class="slabel">模糊强度</span>
+      <input type="range" min="0" max="40" value="12" id="blurRange">
+      <span class="sval" id="blurVal">12px</span>
+    </div>
+    <div class="slider-row">
+      <span class="slabel">遮罩浓度</span>
+      <input type="range" min="0" max="80" value="20" id="shadeRange">
+      <span class="sval" id="shadeVal">20%</span>
+    </div>
+    <p class="hint">只在壁纸上覆盖一层毛玻璃（模糊 + 暗色遮罩），按钮外观不受影响；保存后首页生效。</p>
+  </section>
+
+  <section class="panel" id="gate-panel">
+    <div class="panel-head">
+      <h2>首页访问密码</h2>
+      <span class="hint">默认关闭 · 直接显示按钮</span>
+    </div>
+    <div class="switch-row">
+      <div>
+        <div class="s-title">打开首页时先输入 4 位访问密码</div>
+        <div class="hint">开启后，访问地址时先显示密码框，密码正确后才显示按钮；关闭时直接显示按钮</div>
+      </div>
+      <label class="switch"><input type="checkbox" id="gateSwitch"><span></span></label>
+    </div>
+    <div class="gate-pin-row" id="gatePinRow" hidden>
+      <div class="pin-field">
+        <div class="pin-label">4 位访问密码</div>
+        <div class="pin-cell">
+          <input class="in" id="gatePin" type="password" placeholder="请输入 4 位数字" maxlength="4" inputmode="numeric" autocomplete="off">
+          <button class="mini" id="gatePinShow" type="button">显示</button>
+          <button class="mini ghost-btn" id="gatePinClear" type="button">清除</button>
+        </div>
+      </div>
+      <div class="hint gate-hint">验证通过后本浏览器自动记住；输错锁定沿用下方「访问密码」设置</div>
+    </div>
+    <div class="gate-off-hint" id="gateOffHint">当前为关闭状态：访问首页直接显示按钮。开启后可设置 4 位访问密码。</div>
+  </section>
+
+  <section class="panel">
+    <h2>访问密码</h2>
+    <div class="switch-row">
+      <div>
+        <div class="s-title">启用 4 位密码保护</div>
+        <div class="hint">关闭后所有按钮点击直接跳转，已保存的密码保留</div>
+      </div>
+      <label class="switch"><input type="checkbox" id="accessSwitch"><span></span></label>
+    </div>
+    <div class="grid2">
+      <label class="fld">错误次数上限
+        <input class="in" id="maxAttempts" type="number" min="1" max="50">
+      </label>
+      <label class="fld">锁定时长（分钟）
+        <input class="in" id="lockMinutes" type="number" min="1" max="1440">
+      </label>
+    </div>
+    <div class="switch-row sm">
+      <div>
+        <div class="s-title">记住验证</div>
+        <div class="hint">按按钮分别记住：某按钮输对一次后，该浏览器之后直接跳转</div>
+      </div>
+      <label class="switch"><input type="checkbox" id="rememberSwitch"><span></span></label>
+    </div>
+    <div class="grid2">
+      <label class="fld">免密有效期
+        <select class="in" id="rememberMode">
+          <option value="7d">7 天</option>
+          <option value="30d">30 天</option>
+          <option value="permanent" selected>永久（默认）</option>
+          <option value="custom">自定义…</option>
+        </select>
+      </label>
+      <label class="fld" id="customDaysWrap" hidden>自定义天数（1–3650）
+        <input class="in" id="rememberCustomDays" type="number" min="1" max="3650" value="30">
+      </label>
+    </div>
+    <div class="row-inline remember-actions">
+      <button class="btn-sm ghost" id="clearRemember" type="button">清除所有免密记录</button>
+      <span class="status" id="rememberStatus"></span>
+    </div>
+
+    <div class="sub-head">
+      <h3>已锁定 / 失败记录</h3>
+      <button class="btn-sm danger" id="unlockAll" type="button">全部解除</button>
+    </div>
+    <div id="recordsList"></div>
+  </section>
+
+  <section class="panel">
+    <h2>管理密码</h2>
+    <div class="row-inline">
+      <input class="in" id="newAdminPw" type="password" placeholder="新管理密码（至少 6 位）" autocomplete="new-password" maxlength="128">
+      <button class="btn-sm ghost" id="changePw" type="button">修改密码</button>
+      <span class="status" id="pwStatus"></span>
+    </div>
+  </section>
+
+  <div class="save-bar">
+    <button class="save-btn" id="saveBtn" type="button">保存设置</button>
+  </div>
+  <div class="save-status" id="saveStatus"></div>
+</div>
+
+<template id="rowTpl">
+  <div class="brow">
+    <span class="idx"></span>
+    <input class="in r-name" type="text" maxlength="24" placeholder="名称" autocomplete="off">
+    <input class="in r-url" type="url" maxlength="2048" placeholder="https://example.com" autocomplete="off" spellcheck="false">
+    <div class="pin-cell">
+      <input class="in r-pin" type="password" maxlength="4" inputmode="numeric" placeholder="未设置（无密码）" autocomplete="off">
+      <button class="mini r-show" type="button">显示</button>
+    </div>
+    <button class="mini ghost-btn r-clear" type="button">清除</button>
+  </div>
+</template>
+
+<script type="application/json" id="boot">{{BOOT_JSON}}</script>
+<script src="/assets/admin.js?v={{V_JS}}" defer></script>
+</body>
+</html>

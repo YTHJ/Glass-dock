@@ -1,0 +1,17 @@
+{
+  "name": "glassdock",
+  "version": "1.0.0",
+  "private": true,
+  "description": "GlassDock · 毛玻璃快捷按钮面板（零依赖 Node.js 单容器）",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js",
+    "test": "node tests/run-tests.mjs",
+    "test:e2e": "node tests/e2e.cjs",
+    "screenshots": "node tests/e2e.cjs --screenshots"
+  },
+  "engines": {
+    "node": ">=20"
+  },
+  "license": "MIT"
+}
