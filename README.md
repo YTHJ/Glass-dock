@@ -96,17 +96,19 @@ Docker 单容器部署，Node.js 零第三方依赖，所有链接与 PIN 均加
 
 ## 快速开始（一键部署）
 
-环境要求：可运行 Docker 的 Linux / 飞牛 fnOS / 群晖 DSM 7（x86_64 或 ARM 均可，基础镜像 `node:22-alpine` 支持多架构）。
-部署脚本会自动下载源码、构建本地镜像 `glassdock:latest` 并启动容器 `glassdock`，首次构建需联网拉取 `node:22-alpine` 基础镜像。
+环境要求：可运行 Docker 的 Linux / 飞牛 fnOS / 群晖 DSM 7。
+官方在 [GitHub Releases](https://github.com/YTHJ/Glass-dock/releases) 提供预构建镜像（`linux/amd64` 与 `linux/arm64`，单个压缩包约 58–59MB，已包含 `node:22-alpine` 运行时与应用代码，**无需本地构建，也不依赖 Docker Hub**）。部署脚本会自动识别设备架构，优先下载并 `docker load` 预构建镜像后启动容器 `glassdock`；若预构建镜像下载失败、架构不支持，或设置了 `GLASSDOCK_FORCE_BUILD=1`，会自动回退为下载源码并在本地构建。
 
-> 说明：本项目以源码形式提供，不发布预构建镜像，所有镜像都在你自己的设备上构建。
+预构建镜像的手动下载与导入方式见下方[手动部署](#手动部署)中的「预构建镜像（直接下载导入）」。
 
 不想使用一键脚本时，也可以按下方[手动部署](#手动部署)使用 Docker CLI / Docker Compose 安装。
+
+> 通用环境变量（三个脚本均支持）：`GLASSDOCK_PORT`（对外端口）、`GLASSDOCK_DIR`（管理目录）、`GLASSDOCK_DATA`（数据目录）、`GLASSDOCK_SRC`（本地源码目录，直接本地构建）、`GLASSDOCK_FORCE_BUILD=1`（跳过预构建镜像，强制本地构建）、`GLASSDOCK_VERSION`（预构建镜像版本，默认 `1.0.0`）、`GLASSDOCK_IMAGE_URL`（自定义预构建镜像 `.tar.gz` 地址）。
 
 ### 1) Linux（Debian / Ubuntu / CentOS 等）
 
 ```bash
-# 方式 A：直接一键执行（自动下载源码并构建）
+# 方式 A：直接一键执行（自动下载并导入预构建镜像）
 curl -fsSL https://raw.githubusercontent.com/YTHJ/Glass-dock/main/deploy/install-linux.sh | sudo sh
 
 # 方式 B：先克隆仓库再执行
@@ -131,7 +133,7 @@ sudo GLASSDOCK_PORT=4005 GLASSDOCK_DIR=/srv/glassdock sh deploy/install-linux.sh
 在 fnOS 的「系统设置 → SSH」中开启 SSH，使用终端以管理员/root 登录后执行：
 
 ```bash
-# 方式 A：一键执行（脚本自动下载源码并构建）
+# 方式 A：一键执行（脚本自动下载并导入预构建镜像）
 curl -fsSL https://raw.githubusercontent.com/YTHJ/Glass-dock/main/deploy/install-fnos.sh | sudo sh
 
 # 方式 B：先克隆仓库再执行
@@ -159,7 +161,7 @@ sudo GLASSDOCK_DIR=/vol1/1000/docker/glassdock GLASSDOCK_PORT=4004 sh deploy/ins
 3. 在「控制面板 → 终端机和 SNMP」中启用 SSH，使用管理员账号 SSH 登录后执行：
 
 ```bash
-# 方式 A：一键执行（脚本自动下载源码并构建）
+# 方式 A：一键执行（脚本自动下载并导入预构建镜像）
 curl -fsSL https://raw.githubusercontent.com/YTHJ/Glass-dock/main/deploy/install-synology.sh | sudo sh
 
 # 方式 B：先克隆仓库再执行
@@ -178,6 +180,41 @@ sudo sh deploy/install-synology.sh
 一键脚本执行完成后会打印访问地址、管理入口、数据目录以及常用维护命令（查看日志、重启、停止、重置管理密码）。
 
 ## 手动部署
+
+### 预构建镜像（直接下载导入，无需本地构建）
+
+[GitHub Releases](https://github.com/YTHJ/Glass-dock/releases) 提供可直接 `docker load` 的镜像压缩包（采用通用 `docker save` 格式，Docker 20.10 及以上版本均可导入）：
+
+| 文件 | 镜像架构 | 适用设备 | 大小 |
+| --- | --- | --- | --- |
+| `glassdock-1.0.0-amd64.tar.gz` | linux/amd64 | Intel / AMD x86_64（常见 NAS、PC、服务器） | 约 59 MB |
+| `glassdock-1.0.0-arm64.tar.gz` | linux/arm64 | ARM64 设备（如 64 位 ARM 群晖 / 飞牛、树莓派 4/5 64 位等） | 约 58 MB |
+
+```bash
+# 1) 按设备架构下载（x86_64 用 amd64；ARM64 用 arm64）
+curl -fL --retry 3 -o glassdock-1.0.0-amd64.tar.gz \
+  https://github.com/YTHJ/Glass-dock/releases/download/v1.0.0/glassdock-1.0.0-amd64.tar.gz
+
+# 2) 导入镜像（导入后同时带有 glassdock:1.0.0 与 glassdock:latest 两个标签）
+docker load -i glassdock-1.0.0-amd64.tar.gz
+docker images | grep glassdock
+
+# 3) 启动
+mkdir -p /opt/glassdock/data
+docker run -d \
+  --name glassdock \
+  --restart unless-stopped \
+  -p 4004:4004 \
+  -v /opt/glassdock/data:/data \
+  -e TZ=Asia/Shanghai \
+  glassdock:latest
+```
+
+- 镜像已包含 Node.js 运行时与应用代码，导入和启动都不需要访问 Docker Hub，适合无法直连外网的 NAS。
+- 下载后可校验完整性（`sha256sum`）：
+  - `glassdock-1.0.0-amd64.tar.gz`：`796582828d49cffa69ecae5b83e7e3649d253eb7962a5003ea4397ba8d5940e8`
+  - `glassdock-1.0.0-arm64.tar.gz`：`c5a43aaf3f1212a779cb4c8a1df3b96e3193208145718317bd0572f1020a650f`
+- 未提供 ARMv7（32 位 ARM）预构建镜像；这类设备可由一键脚本自动回退为本地源码构建，或按下方「Docker CLI」方式自行构建。
 
 ### 方式一：Docker CLI
 
@@ -230,8 +267,8 @@ docker compose up -d --build
 
 ### 更新
 
-- 使用一键脚本的：在源码目录执行 `git pull` 后重新运行对应脚本；或直接再次执行一键命令（脚本会重新下载最新 `main` 源码、重建镜像并重建容器，数据目录保持不变）。
-- 手动部署的：在源码目录 `git pull` 后重新 `docker build -t glassdock:latest .`，再 `docker rm -f glassdock` 并用原来的 `docker run ...` 命令重新启动（数据目录不变）。
+- 使用一键脚本的：直接再次执行一键命令（脚本会重新下载最新脚本并优先加载对应版本的预构建镜像，失败时回退为下载最新 `main` 源码并在本地重建镜像，数据目录保持不变）；或在源码目录 `git pull` 后重新运行对应脚本。
+- 手动部署的：从 [Releases](https://github.com/YTHJ/Glass-dock/releases) 下载新版本镜像包并 `docker load -i` 导入，然后 `docker rm -f glassdock` 并用原来的 `docker run ...` 命令重新启动；或 `git pull` 后重新 `docker build -t glassdock:latest .` 再重启（数据目录不变）。
 - 更新前建议先按下方「备份」步骤备份数据目录。
 
 ## 使用说明
@@ -447,19 +484,22 @@ node tests/e2e.cjs --screenshots
 请使用 root / `sudo` 运行脚本；群晖需先在套件中心安装并启动 Container Manager（或 Docker）；飞牛需先安装 Docker 应用（脚本也会尝试自动安装）。数据目录需要可写，脚本会自动创建并交给容器入口修正权限。
 
 **Q14：支持 ARM 设备吗？**
-支持。Dockerfile 基于官方多架构镜像 `node:22-alpine`（linux/amd64、linux/arm64、linux/arm/v7），群晖 / 飞牛 ARM 机型可直接本地构建。
+支持。GitHub Releases 预构建镜像提供 `linux/amd64` 与 `linux/arm64` 两种架构，一键脚本会自动识别架构并按需下载导入；ARMv7（32 位 ARM）暂无预构建镜像，但 Dockerfile 基于官方多架构镜像 `node:22-alpine`（linux/amd64、linux/arm64、linux/arm/v7），群晖 / 飞牛 ARM 机型可自动回退本地构建。
 
 **Q15：容器为什么以非 root 运行？数据卷权限如何处理？**
 容器入口以 root 启动，仅用于创建数据目录并修正其属主为 `node`，随后通过 `su-exec` 降权为 `node` 用户运行服务。你也可以用 `docker run --user 1000:1000` 直接以非 root 启动已就绪的数据目录。
 
 **Q16：如何更新 GlassDock？**
-重新运行一键脚本（会下载最新 `main` 源码、重建镜像并重建容器，数据目录不变）；或克隆仓库后 `git pull` 再执行对应脚本。更新前建议先备份数据目录。
+再次运行一键脚本（优先加载新版预构建镜像，失败时回退本地重建镜像并重建容器，数据目录不变）；或从 [Releases](https://github.com/YTHJ/Glass-dock/releases) 下载新版镜像包 `docker load -i` 后重启容器；也可克隆仓库后 `git pull` 再执行对应脚本。更新前建议先备份数据目录。
 
 **Q17：这个项目会上传我的数据吗？**
 不会。除启用 Bing 每日壁纸时的 `www.bing.com` 请求外，没有任何外部上报、统计或遥测；所有链接、PIN、设置都保存在你自己的 `/data` 目录。
 
 **Q18：浏览器要求 / 兼容性？**
 支持现代浏览器（Chrome / Edge / Firefox / Safari，含手机端）。页面使用 `backdrop-filter` 实现毛玻璃，过旧的浏览器可能只显示半透明遮罩而无模糊效果。
+
+**Q19：预构建镜像从哪里下载？需要能访问 Docker Hub 吗？**
+从 [GitHub Releases](https://github.com/YTHJ/Glass-dock/releases) 下载对应架构的 `glassdock-<版本>-<架构>.tar.gz`（或由一键脚本自动下载），再 `docker load -i` 导入即可。镜像内已包含全部运行时，导入与启动都不需要访问 Docker Hub；只有回退到本地源码构建时才需拉取 `node:22-alpine` 基础镜像。目前未在 Docker Hub / GHCR 提供 `docker pull` 镜像（如无法访问 GitHub 下载，可用 `GLASSDOCK_IMAGE_URL` 指向自建镜像包地址）。
 
 ## 目录结构
 

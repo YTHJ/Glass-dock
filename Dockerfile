@@ -25,6 +25,12 @@ RUN chmod 755 /usr/local/bin/glassdock-entrypoint \
 EXPOSE 4004
 VOLUME ["/data"]
 
+LABEL org.opencontainers.image.title="GlassDock" \
+      org.opencontainers.image.description="毛玻璃快捷按钮面板：全屏壁纸 + 毛玻璃 + 快捷按钮网格（每按钮 PIN / 免密记住 / 首页访问密码）" \
+      org.opencontainers.image.source="https://github.com/YTHJ/Glass-dock" \
+      org.opencontainers.image.version="1.0.0" \
+      org.opencontainers.image.licenses="MIT"
+
 HEALTHCHECK --interval=30s --timeout=5s --start-period=20s --retries=3 \
   CMD wget -q -O /dev/null http://127.0.0.1:4004/healthz || exit 1
 

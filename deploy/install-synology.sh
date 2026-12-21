@@ -4,7 +4,7 @@
 # 用法（在项目源码目录内，任选其一）：
 #   sudo sh deploy/install-synology.sh
 #   cd deploy && sudo sh install-synology.sh
-# 或（独立下载执行，脚本会自动下载源码并构建镜像）：
+# 或（独立下载执行，脚本会自动下载并导入预构建镜像）：
 #   curl -fsSL https://raw.githubusercontent.com/YTHJ/Glass-dock/main/deploy/install-synology.sh | sudo sh
 #   wget -qO- https://raw.githubusercontent.com/YTHJ/Glass-dock/main/deploy/install-synology.sh | sudo sh
 #
@@ -12,11 +12,15 @@
 #   GLASSDOCK_PORT=4004              对外端口（容器内固定 4004）
 #   GLASSDOCK_DIR=...                管理目录（保存 docker-compose.yml，默认见下方）
 #   GLASSDOCK_DATA=...               数据目录（挂载到容器 /data，默认 <管理目录>/data）
-#   GLASSDOCK_SRC=/path/Glass-dock   使用本地源码构建（不下载）
+#   GLASSDOCK_SRC=/path/Glass-dock   使用本地源码构建（不下载预构建镜像）
+#   GLASSDOCK_FORCE_BUILD=1          跳过预构建镜像，强制本地源码构建
+#   GLASSDOCK_VERSION=1.0.0          预构建镜像版本（默认 1.0.0）
+#   GLASSDOCK_IMAGE_URL=...          自定义预构建镜像 .tar.gz 地址
 #   GLASSDOCK_TARBALL_URL=...        自定义源码压缩包地址
 #
-# 说明：脚本会构建本地镜像 glassdock:latest 并启动容器 glassdock；
-#       首次构建需拉取 node:22-alpine 基础镜像（应用本身零 npm 依赖，无需 npm install）。
+# 说明：脚本优先下载并导入 GitHub Release 预构建镜像（amd64 / arm64，约 60MB），
+#       直接启动容器 glassdock；若下载失败或架构不支持，会自动改为本地源码构建
+#       （需拉取 node:22-alpine 基础镜像，应用本身零 npm 依赖，无需 npm install）。
 set -eu
 
 APP_NAME="glassdock"
@@ -48,14 +52,14 @@ if [ "$(id -u)" != "0" ]; then
   die "需要 root 权限，请使用 sudo 运行本脚本"
 fi
 
-# ---------- 2. 定位或下载源码 ----------
+# ---------- 2. 公共函数 ----------
 fetch() { # fetch URL OUTFILE
   if have curl; then
     curl -fsSL --retry 3 --connect-timeout 20 -o "$2" "$1"
   elif have wget; then
     wget -q -O "$2" "$1"
   else
-    die "需要 curl 或 wget 才能下载源码，请先安装其中之一"
+    die "需要 curl 或 wget 才能下载文件，请先安装其中之一"
   fi
 }
 
@@ -64,27 +68,9 @@ if [ -n "${0:-}" ] && [ -f "$0" ]; then
   SCRIPT_DIR=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
 fi
 
-SRC_DIR=""
 TMP_DIR=""
-cleanup() { [ -n "$TMP_DIR" ] && rm -rf "$TMP_DIR"; }
+cleanup() { if [ -n "$TMP_DIR" ]; then rm -rf "$TMP_DIR"; fi; }
 trap cleanup EXIT INT TERM
-
-if [ -n "${GLASSDOCK_SRC:-}" ]; then
-  [ -f "$GLASSDOCK_SRC/server.js" ] || die "GLASSDOCK_SRC=$GLASSDOCK_SRC 不是有效的 GlassDock 源码目录（缺少 server.js）"
-  SRC_DIR="$GLASSDOCK_SRC"
-elif [ -n "$SCRIPT_DIR" ] && [ -f "$SCRIPT_DIR/../server.js" ]; then
-  SRC_DIR=$(CDPATH= cd -- "$SCRIPT_DIR/.." && pwd)
-else
-  TMP_DIR=$(mktemp -d 2>/dev/null || mktemp -d -t glassdock)
-  say "正在下载 GlassDock 源码…"
-  fetch "$TARBALL_URL" "$TMP_DIR/src.tar.gz" || die "源码下载失败，请检查网络后重试；也可先 git clone 仓库后在仓库目录内运行本脚本"
-  tar -xzf "$TMP_DIR/src.tar.gz" -C "$TMP_DIR" || die "源码解压失败"
-  for f in "$TMP_DIR"/*/server.js; do
-    if [ -f "$f" ]; then SRC_DIR=$(dirname "$f"); break; fi
-  done
-  [ -n "$SRC_DIR" ] && [ -f "$SRC_DIR/server.js" ] || die "未在下载的压缩包中找到 server.js"
-fi
-say "源码目录：$SRC_DIR"
 
 # ---------- 3. 检查 / 启动 Docker ----------
 export PATH="/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin:$PATH"
@@ -107,9 +93,56 @@ if ! docker info >/dev/null 2>&1; then
   docker info >/dev/null 2>&1 || die "Docker 服务未运行。请在 DSM 的 Container Manager（或 Docker）中启动服务后重试"
 fi
 
-# ---------- 4. 构建镜像 ----------
-say "正在构建镜像 $IMAGE（首次需拉取 node:22-alpine 基础镜像，请耐心等待）…"
-docker build -t "$IMAGE" "$SRC_DIR" || die "镜像构建失败，请查看上方日志（常见原因：无法访问 Docker Hub，请先为 Docker 配置镜像加速后重试）"
+# ---------- 4. 准备镜像（优先预构建镜像，失败则本地源码构建） ----------
+IMAGE_VERSION="${GLASSDOCK_VERSION:-1.0.0}"
+IMG_ARCH=""
+case "$(uname -m)" in
+  x86_64|amd64) IMG_ARCH="amd64" ;;
+  aarch64|arm64) IMG_ARCH="arm64" ;;
+esac
+
+IMAGE_READY=0
+if [ -z "${GLASSDOCK_SRC:-}" ] && [ "${GLASSDOCK_FORCE_BUILD:-0}" != "1" ]; then
+  if [ -n "$IMG_ARCH" ]; then
+    IMAGE_URL="${GLASSDOCK_IMAGE_URL:-https://github.com/YTHJ/Glass-dock/releases/download/v${IMAGE_VERSION}/glassdock-${IMAGE_VERSION}-${IMG_ARCH}.tar.gz}"
+    TMP_DIR=$(mktemp -d 2>/dev/null || mktemp -d -t glassdock)
+    say "正在下载预构建镜像（$IMG_ARCH · v$IMAGE_VERSION，约 60MB）…"
+    say "  $IMAGE_URL"
+    if fetch "$IMAGE_URL" "$TMP_DIR/glassdock-image.tar.gz" \
+      && docker load -i "$TMP_DIR/glassdock-image.tar.gz" >/dev/null \
+      && docker image inspect "$IMAGE" >/dev/null 2>&1; then
+      IMAGE_READY=1
+      say "已导入预构建镜像 $IMAGE（无需本地构建）"
+    else
+      say "预构建镜像下载或导入失败，将改为本地源码构建…"
+    fi
+    rm -f "$TMP_DIR/glassdock-image.tar.gz"
+  else
+    say "当前架构 $(uname -m) 暂无预构建镜像，将改为本地源码构建…"
+  fi
+fi
+
+if [ "$IMAGE_READY" != "1" ]; then
+  SRC_DIR=""
+  if [ -n "${GLASSDOCK_SRC:-}" ]; then
+    [ -f "$GLASSDOCK_SRC/server.js" ] || die "GLASSDOCK_SRC=$GLASSDOCK_SRC 不是有效的 GlassDock 源码目录（缺少 server.js）"
+    SRC_DIR="$GLASSDOCK_SRC"
+  elif [ -n "$SCRIPT_DIR" ] && [ -f "$SCRIPT_DIR/../server.js" ]; then
+    SRC_DIR=$(CDPATH= cd -- "$SCRIPT_DIR/.." && pwd)
+  else
+    [ -n "$TMP_DIR" ] || TMP_DIR=$(mktemp -d 2>/dev/null || mktemp -d -t glassdock)
+    say "正在下载 GlassDock 源码…"
+    fetch "$TARBALL_URL" "$TMP_DIR/src.tar.gz" || die "源码下载失败，请检查网络后重试；也可先 git clone 仓库后在仓库目录内运行本脚本"
+    tar -xzf "$TMP_DIR/src.tar.gz" -C "$TMP_DIR" || die "源码解压失败"
+    for f in "$TMP_DIR"/*/server.js; do
+      if [ -f "$f" ]; then SRC_DIR=$(dirname "$f"); break; fi
+    done
+    [ -n "$SRC_DIR" ] && [ -f "$SRC_DIR/server.js" ] || die "未在下载的压缩包中找到 server.js"
+  fi
+  say "源码目录：$SRC_DIR"
+  say "正在构建镜像 $IMAGE（首次需拉取 node:22-alpine 基础镜像，请耐心等待）…"
+  docker build -t "$IMAGE" "$SRC_DIR" || die "镜像构建失败，请查看上方日志（常见原因：无法访问 Docker Hub，请先为 Docker 配置镜像加速后重试）"
+fi
 
 # ---------- 5. 准备目录并启动容器 ----------
 mkdir -p "$APP_DIR" "$DATA_DIR"
