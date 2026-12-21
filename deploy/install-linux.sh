@@ -14,12 +14,14 @@
 #   GLASSDOCK_DATA=...               数据目录（挂载到容器 /data，默认 <管理目录>/data）
 #   GLASSDOCK_SRC=/path/Glass-dock   使用本地源码构建（不下载预构建镜像）
 #   GLASSDOCK_FORCE_BUILD=1          跳过预构建镜像，强制本地源码构建
-#   GLASSDOCK_VERSION=1.0.0          预构建镜像版本（默认 1.0.0）
+#   GLASSDOCK_VERSION=1.0.0          镜像版本 / 标签（默认 1.0.0）
+#   GLASSDOCK_IMAGE_REPO=...         自定义镜像仓库（默认 ghcr.io/ythj/glass-dock）
+#   GLASSDOCK_PULL=0                 跳过 GHCR 拉取，直接下载 Release 镜像包
 #   GLASSDOCK_IMAGE_URL=...          自定义预构建镜像 .tar.gz 地址
 #   GLASSDOCK_TARBALL_URL=...        自定义源码压缩包地址
 #
-# 说明：脚本优先下载并导入 GitHub Release 预构建镜像（amd64 / arm64，约 60MB），
-#       直接启动容器 glassdock；若下载失败或架构不支持，会自动改为本地源码构建
+# 说明：脚本优先执行 docker pull ghcr.io/ythj/glass-dock:<版本>（多架构，自动匹配 amd64 / arm64），
+#       失败时回退下载 GitHub Release 预构建镜像包（约 60MB）并 docker load；再失败则下载源码本地构建
 #       （需拉取 node:22-alpine 基础镜像，应用本身零 npm 依赖，无需 npm install）。
 set -eu
 
@@ -84,8 +86,9 @@ if ! docker info >/dev/null 2>&1; then
   docker info >/dev/null 2>&1 || die "Docker 服务未运行，请先启动 Docker 后重试"
 fi
 
-# ---------- 4. 准备镜像（优先预构建镜像，失败则本地源码构建） ----------
+# ---------- 4. 准备镜像（优先 GHCR 拉取 / 预构建包，失败则本地源码构建） ----------
 IMAGE_VERSION="${GLASSDOCK_VERSION:-1.0.0}"
+IMAGE_REPO="${GLASSDOCK_IMAGE_REPO:-ghcr.io/ythj/glass-dock}"
 IMG_ARCH=""
 case "$(uname -m)" in
   x86_64|amd64) IMG_ARCH="amd64" ;;
@@ -94,22 +97,36 @@ esac
 
 IMAGE_READY=0
 if [ -z "${GLASSDOCK_SRC:-}" ] && [ "${GLASSDOCK_FORCE_BUILD:-0}" != "1" ]; then
-  if [ -n "$IMG_ARCH" ]; then
-    IMAGE_URL="${GLASSDOCK_IMAGE_URL:-https://github.com/YTHJ/Glass-dock/releases/download/v${IMAGE_VERSION}/glassdock-${IMAGE_VERSION}-${IMG_ARCH}.tar.gz}"
-    TMP_DIR=$(mktemp -d 2>/dev/null || mktemp -d -t glassdock)
-    say "正在下载预构建镜像（$IMG_ARCH · v$IMAGE_VERSION，约 60MB）…"
-    say "  $IMAGE_URL"
-    if fetch "$IMAGE_URL" "$TMP_DIR/glassdock-image.tar.gz" \
-      && docker load -i "$TMP_DIR/glassdock-image.tar.gz" >/dev/null \
-      && docker image inspect "$IMAGE" >/dev/null 2>&1; then
+  # 4.1 优先直接从 GHCR 拉取多架构镜像（amd64 / arm64 由 Docker 自动匹配）
+  if [ "${GLASSDOCK_PULL:-1}" != "0" ]; then
+    say "正在从 GHCR 拉取镜像 $IMAGE_REPO:$IMAGE_VERSION …"
+    if docker pull "$IMAGE_REPO:$IMAGE_VERSION" >/dev/null 2>&1 \
+      && docker tag "$IMAGE_REPO:$IMAGE_VERSION" "$IMAGE"; then
       IMAGE_READY=1
-      say "已导入预构建镜像 $IMAGE（无需本地构建）"
+      say "已拉取镜像 $IMAGE_REPO:$IMAGE_VERSION（无需本地构建）"
     else
-      say "预构建镜像下载或导入失败，将改为本地源码构建…"
+      say "GHCR 拉取失败，尝试下载 Release 预构建镜像包…"
     fi
-    rm -f "$TMP_DIR/glassdock-image.tar.gz"
-  else
-    say "当前架构 $(uname -m) 暂无预构建镜像，将改为本地源码构建…"
+  fi
+  # 4.2 其次下载 GitHub Release 镜像包并 docker load
+  if [ "$IMAGE_READY" != "1" ]; then
+    if [ -n "$IMG_ARCH" ]; then
+      IMAGE_URL="${GLASSDOCK_IMAGE_URL:-https://github.com/YTHJ/Glass-dock/releases/download/v${IMAGE_VERSION}/glassdock-${IMAGE_VERSION}-${IMG_ARCH}.tar.gz}"
+      TMP_DIR=$(mktemp -d 2>/dev/null || mktemp -d -t glassdock)
+      say "正在下载预构建镜像（$IMG_ARCH · v$IMAGE_VERSION，约 60MB）…"
+      say "  $IMAGE_URL"
+      if fetch "$IMAGE_URL" "$TMP_DIR/glassdock-image.tar.gz" \
+        && docker load -i "$TMP_DIR/glassdock-image.tar.gz" >/dev/null \
+        && docker image inspect "$IMAGE" >/dev/null 2>&1; then
+        IMAGE_READY=1
+        say "已导入预构建镜像 $IMAGE（无需本地构建）"
+      else
+        say "预构建镜像下载或导入失败，将改为本地源码构建…"
+      fi
+      rm -f "$TMP_DIR/glassdock-image.tar.gz"
+    else
+      say "当前架构 $(uname -m) 暂无预构建镜像，将改为本地源码构建…"
+    fi
   fi
 fi
 
