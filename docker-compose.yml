@@ -1,5 +1,7 @@
 # GlassDock · Docker Compose
-# 在项目源码目录执行：docker compose up -d --build
+# 在项目源码目录执行（首次先创建数据卷：docker volume create glassdock-data）：
+#   docker compose up -d --build
+# 数据保存在 Docker 命名卷 glassdock-data 中（挂载到容器 /data），不占用宿主目录。
 services:
   glassdock:
     build: .
@@ -9,7 +11,7 @@ services:
     ports:
       - "4004:4004"
     volumes:
-      - ./data:/data
+      - glassdock-data:/data
     environment:
       - TZ=Asia/Shanghai
       # 反向代理（Nginx / Caddy / 飞牛反代 / 群晖反代）转发时保持默认，信任 X-Forwarded-For：
@@ -23,3 +25,6 @@ services:
       timeout: 5s
       retries: 3
       start_period: 20s
+volumes:
+  glassdock-data:
+    external: true

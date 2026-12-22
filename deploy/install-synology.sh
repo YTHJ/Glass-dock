@@ -1,5 +1,5 @@
 #!/bin/sh
-# GlassDock · 群晖 Synology DSM 一键部署脚本（SSH 中执行；数据默认放在 /volume1/docker/glassdock）
+# GlassDock · 群晖 Synology DSM 一键部署脚本（SSH 中执行；数据保存在 Docker 命名卷 glassdock-data）
 #
 # 用法（在项目源码目录内，任选其一）：
 #   sudo sh deploy/install-synology.sh
@@ -10,8 +10,8 @@
 #
 # 可选环境变量：
 #   GLASSDOCK_PORT=4004              对外端口（容器内固定 4004）
-#   GLASSDOCK_DIR=...                管理目录（保存 docker-compose.yml，默认见下方）
-#   GLASSDOCK_DATA=...               数据目录（挂载到容器 /data，默认 <管理目录>/data）
+#   GLASSDOCK_DIR=...                管理目录（仅保存 docker-compose.yml，默认见下方）
+#   GLASSDOCK_VOLUME=glassdock-data  数据卷名称（Docker 命名卷，挂载到容器 /data）
 #   GLASSDOCK_SRC=/path/Glass-dock   使用本地源码构建（不下载预构建镜像）
 #   GLASSDOCK_FORCE_BUILD=1          跳过预构建镜像，强制本地源码构建
 #   GLASSDOCK_VERSION=1.0.0          镜像版本 / 标签（默认 1.0.0）
@@ -34,7 +34,7 @@ say() { printf '%s\n' "$*"; }
 die() { printf '错误：%s\n' "$*" >&2; exit 1; }
 have() { command -v "$1" >/dev/null 2>&1; }
 
-# ---------- 0. 管理目录（APP_DIR 决定数据与 compose 文件的位置） ----------
+# ---------- 0. 管理目录与数据卷 ----------
 if [ -n "${GLASSDOCK_DIR:-}" ]; then
   APP_DIR="$GLASSDOCK_DIR"
 elif [ -d /volume1 ]; then
@@ -43,7 +43,7 @@ elif [ -d /volume1 ]; then
 else
   APP_DIR="/opt/glassdock"
 fi
-DATA_DIR="${GLASSDOCK_DATA:-$APP_DIR/data}"
+VOLUME_NAME="${GLASSDOCK_VOLUME:-glassdock-data}"
 
 # ---------- 1. root 权限 ----------
 if [ "$(id -u)" != "0" ]; then
@@ -161,8 +161,9 @@ if [ "$IMAGE_READY" != "1" ]; then
   docker build -t "$IMAGE" "$SRC_DIR" || die "镜像构建失败，请查看上方日志（常见原因：无法访问 Docker Hub，请先为 Docker 配置镜像加速后重试）"
 fi
 
-# ---------- 5. 准备目录并启动容器 ----------
-mkdir -p "$APP_DIR" "$DATA_DIR"
+# ---------- 5. 准备管理目录 / 数据卷并启动容器 ----------
+mkdir -p "$APP_DIR"
+docker volume create "$VOLUME_NAME" >/dev/null || die "创建数据卷 $VOLUME_NAME 失败"
 
 cat > "$APP_DIR/docker-compose.yml" <<EOF
 # GlassDock 管理用 Compose 文件（由安装脚本生成）
@@ -175,18 +176,21 @@ services:
     ports:
       - "$PORT:4004"
     volumes:
-      - "$DATA_DIR:/data"
+      - "$VOLUME_NAME:/data"
     environment:
       - TZ=Asia/Shanghai
+volumes:
+  $VOLUME_NAME:
+    external: true
 EOF
 
-say "正在启动容器 $APP_NAME（端口 $PORT，数据目录 $DATA_DIR）…"
+say "正在启动容器 $APP_NAME（端口 $PORT，数据卷 $VOLUME_NAME）…"
 docker rm -f "$APP_NAME" >/dev/null 2>&1 || true
 docker run -d \
   --name "$APP_NAME" \
   --restart unless-stopped \
   -p "$PORT:4004" \
-  -v "$DATA_DIR:/data" \
+  -v "$VOLUME_NAME:/data" \
   -e TZ=Asia/Shanghai \
   "$IMAGE" >/dev/null || die "容器启动失败（端口 $PORT 可能被占用，可改用 GLASSDOCK_PORT=4005 重试）。可执行 docker logs $APP_NAME 查看原因"
 
@@ -227,12 +231,12 @@ GlassDock 部署完成
   首页地址    : http://$LAN_IP:$PORT
   管理入口    : http://$LAN_IP:$PORT/admin  （首次访问会先设置管理密码）
   容器名称    : $APP_NAME
-  数据目录    : $DATA_DIR  （备份 / 迁移请完整复制该目录）
+  数据卷名称  : $VOLUME_NAME  （Docker 命名卷，数据在容器 /data；备份见 README）
   查看日志    : docker logs -f $APP_NAME
   重启服务    : docker restart $APP_NAME
   停止并删除  : docker stop $APP_NAME && docker rm $APP_NAME
   重置管理密码: 先 docker stop $APP_NAME，然后执行
-                docker run --rm -v $DATA_DIR:/data $IMAGE node server.js --reset-admin
+                docker run --rm -v $VOLUME_NAME:/data $IMAGE node server.js --reset-admin
                 完成后 docker start $APP_NAME
   Compose 文件: $APP_DIR/docker-compose.yml
 
