@@ -505,6 +505,96 @@
     if (e.key === 'Enter') { e.preventDefault(); doChangePw(); }
   });
 
+  /* ================= 配置导出 / 导入 ================= */
+
+  var exportCfg = $('exportCfg');
+  var importCfgFile = $('importCfgFile');
+  var importCfgName = $('importCfgName');
+  var importCfg = $('importCfg');
+  var cfgStatus = $('cfgStatus');
+
+  function setCfgStatus(text, cls) {
+    cfgStatus.className = 'status' + (cls ? ' ' + cls : '');
+    cfgStatus.textContent = text || '';
+  }
+
+  exportCfg.addEventListener('click', function () {
+    if (exportCfg.disabled) return;
+    exportCfg.disabled = true;
+    setCfgStatus('正在导出…');
+    fetch('/api/admin/config/export', { credentials: 'same-origin', cache: 'no-store' }).then(function (res) {
+      if (res.status === 401) {
+        location.href = '/login';
+        return null;
+      }
+      if (!res.ok) throw new Error('export failed');
+      var cd = res.headers.get('Content-Disposition') || '';
+      var m = /filename="([^"]+)"/.exec(cd);
+      var name = m ? m[1] : 'glassdock-config.json';
+      return res.blob().then(function (blob) {
+        var url = URL.createObjectURL(blob);
+        var a = document.createElement('a');
+        a.href = url;
+        a.download = name;
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+        setTimeout(function () { URL.revokeObjectURL(url); }, 1000);
+        setCfgStatus('已导出配置文件：' + name, 'ok');
+      });
+    }).catch(function () {
+      setCfgStatus('导出失败，请重试', 'err');
+    }).then(function () {
+      exportCfg.disabled = false;
+    });
+  });
+
+  importCfgFile.addEventListener('change', function () {
+    var f = importCfgFile.files && importCfgFile.files[0];
+    importCfgName.textContent = f ? f.name : '未选择文件';
+    if (f) setCfgStatus('');
+  });
+
+  importCfg.addEventListener('click', function () {
+    var f = importCfgFile.files && importCfgFile.files[0];
+    if (!f) { setCfgStatus('请先选择配置文件', 'err'); return; }
+    if (f.size > 512 * 1024) { setCfgStatus('配置文件过大（最多 512KB）', 'err'); return; }
+    if (importCfg.disabled) return;
+    importCfg.disabled = true;
+    setCfgStatus('正在读取配置文件…');
+    var reader = new FileReader();
+    reader.onerror = function () {
+      setCfgStatus('读取文件失败，请重试', 'err');
+      importCfg.disabled = false;
+    };
+    reader.onload = function () {
+      var payload;
+      try {
+        payload = JSON.parse(String(reader.result || ''));
+      } catch (e) {
+        setCfgStatus('配置文件不是有效的 JSON', 'err');
+        importCfg.disabled = false;
+        return;
+      }
+      setCfgStatus('正在导入…');
+      postJson('/api/admin/config/import', payload).then(function (r) {
+        if (r.status === 200 && r.data.ok && r.data.data) {
+          applyData(r.data.data);
+          importCfgFile.value = '';
+          importCfgName.textContent = '未选择文件';
+          setCfgStatus('配置已导入并生效', 'ok');
+        } else if (r.status !== 401) {
+          setCfgStatus((r.data && r.data.message) || '导入失败，请检查配置文件', 'err');
+        }
+      }).catch(function () {
+        setCfgStatus('网络异常，导入失败', 'err');
+      }).then(function () {
+        importCfg.disabled = false;
+      });
+    };
+    reader.readAsText(f);
+  });
+
   /* ================= 保存设置 / 退出 ================= */
 
   var saveBtn = $('saveBtn');

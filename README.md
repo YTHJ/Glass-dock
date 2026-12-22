@@ -13,7 +13,7 @@ Docker 单容器部署，Node.js 零第三方依赖，所有链接与 PIN 均加
 - [手动部署](#手动部署)
 - [使用说明](#使用说明)
 - [环境变量](#环境变量)
-- [数据卷、备份与迁移](#数据卷备份与迁移)
+- [数据卷、配置导出与导入](#数据卷配置导出与导入)
 - [反向代理（HTTPS / 域名）](#反向代理https--域名)
 - [安全说明](#安全说明)
 - [本地开发与测试](#本地开发与测试)
@@ -291,7 +291,7 @@ docker compose up -d --build
 
 - 使用一键脚本的：直接再次执行一键命令（脚本会优先 `docker pull` 对应版本镜像，失败时依次回退 Release 镜像包与最新 `main` 源码本地构建，数据卷 `glassdock-data` 保持不变）；或在源码目录 `git pull` 后重新运行对应脚本。
 - 手动部署的：`docker pull ghcr.io/ythj/glass-dock:latest`（或新版本标签）后 `docker rm -f glassdock` 并用原来的 `docker run ...` 命令重新启动；也可从 [Releases](https://github.com/YTHJ/Glass-dock/releases) 下载新版本镜像包 `docker load -i`，或 `git pull` 后重新 `docker build -t glassdock:latest .` 再重启（数据卷不变）。
-- 更新前建议先执行 `sh deploy/backup.sh` 生成一个几 KB 的最小备份包（见下方「数据卷、备份与迁移」）。
+- 更新前建议先在管理后台「配置导出 / 导入」导出配置文件（见下方「数据卷、配置导出与导入」）。
 
 ## 使用说明
 
@@ -352,7 +352,7 @@ docker compose up -d --build
 
 在 `docker run` 中用 `-e KEY=VALUE` 传入，或在 `docker-compose.yml` 的 `environment` 中配置。
 
-## 数据卷、备份与迁移
+## 数据卷、配置导出与导入
 
 所有状态都保存在 Docker 命名卷 **`glassdock-data`**（挂载到容器 `/data`）中，不占用宿主目录，只要不执行 `docker volume rm glassdock-data`，重建 / 更新容器都不会丢失数据。一键脚本、`docker-compose.yml` 与手动部署示例统一使用该卷名，可通过 `GLASSDOCK_VOLUME` 或 `-v <卷名>:/data` 自定义。
 
@@ -360,55 +360,20 @@ docker compose up -d --build
 
 - `data.json`：全部设置（链接与 PIN 为 AES-256-GCM 密文）、管理密码哈希、锁定/失败记录等；
 - `secret.key`：32 字节随机主密钥（64 位十六进制，权限 600），用于加解密 `data.json` 中的敏感字段；
-- `wallpaper-bing-YYYYMMDD.jpg` / `wallpaper-custom-*.{jpg,png,webp}`：壁纸缓存（**不纳入最小备份**）。
+- `wallpaper-bing-YYYYMMDD.jpg` / `wallpaper-custom-*.{jpg,png,webp}`：壁纸缓存（不包含在导出的配置中）。
 
-### 备份（单个最小压缩包，几 KB）
+### 后台导出 / 导入配置（JSON）
 
-```bash
-# 在仓库 / deploy 目录所在主机执行；默认生成 glassdock-backup-YYYYmmdd-HHMMSS.tar.gz
-sh deploy/backup.sh
+备份与迁移统一在管理后台 `/admin` 页面底部「配置导出 / 导入」完成（不提供命令行备份脚本）：
 
-# 或指定输出路径
-sh deploy/backup.sh /path/to/glassdock-backup.tar.gz
-```
+- **导出配置**：下载 `glassdock-config-YYYYmmdd-HHMMSS.json`，包含按钮（名称 / 链接 / 4 位密码）、按钮风格、毛玻璃参数、访问密码与免密设置、首页访问密码。
+- **导入配置**：选择之前导出的 JSON 文件并导入，校验通过后立即覆盖当前上述设置并生效；导入会保留当前管理密码、壁纸和登录状态。
 
-备份包**只包含 `data.json` 与 `secret.key` 两个文件**，通常只有几 KB、耗时不到 1 秒。壁纸不打包：
+注意：
 
-- Bing 每日壁纸在恢复后会自动重新下载；
-- 自定义壁纸恢复后请在管理后台重新上传（原图片仍在你自己的电脑 / 相册中）。
-
-不使用脚本时，也可以直接用一条 Docker 命令打包（自定义过卷名请替换 `glassdock-data`）：
-
-```bash
-docker run --rm --entrypoint tar -v glassdock-data:/data:ro glassdock:latest \
-  -C /data -czf - data.json secret.key > glassdock-backup.tar.gz
-```
-
-也可以直接在运行中的容器里打包：
-
-```bash
-docker exec glassdock tar -C /data -czf - data.json secret.key > glassdock-backup.tar.gz
-```
-
-### 恢复 / 迁移
-
-```bash
-# 在部署机器执行；数据卷不存在会自动创建，容器若在运行会自动停止并在恢复后重启
-sh deploy/restore.sh glassdock-backup.tar.gz
-```
-
-迁移到新设备：先在新设备执行一键部署（自动创建 `glassdock-data` 卷与容器），再运行 `sh deploy/restore.sh <备份包>`，最后刷新页面即可。
-
-不使用脚本时手动恢复：
-
-```bash
-docker stop glassdock
-docker run --rm -i --entrypoint tar -v glassdock-data:/data glassdock:latest \
-  -C /data -xzf - < glassdock-backup.tar.gz
-docker start glassdock
-```
-
-> **`data.json` 与 `secret.key` 必须成对备份和恢复**：若更换或丢失 `secret.key`，已保存的链接和 PIN 将无法解密，只能重新填写。
+- 导出的 JSON 中的链接与 PIN 为明文（管理后台本身也以明文回显），请妥善保管文件；
+- 不包含管理密码、壁纸图片和锁定记录；换设备迁移后请重新设置管理密码（或重新初始化）并在后台上传壁纸；
+- 非法文件或非法字段会被拒绝，不会改动现有配置。
 
 ### 忘记管理密码（重置）
 
@@ -506,7 +471,7 @@ node tests/e2e.cjs --screenshots
 首次使用时还没有管理密码，系统会自动跳转 `/setup` 让你设置管理密码（至少 6 位），保存后进入 `/admin`。
 
 **Q2：忘记管理密码怎么办？**
-按[数据卷、备份与迁移](#数据卷备份与迁移)中的「忘记管理密码（重置）」步骤执行 `--reset-admin`，会清除管理密码并重新进入首次设置流程，其他设置不受影响。
+按[数据卷、配置导出与导入](#数据卷配置导出与导入)中的「忘记管理密码（重置）」步骤执行 `--reset-admin`，会清除管理密码并重新进入首次设置流程，其他设置不受影响。
 
 **Q3：忘记某个按钮的 PIN 怎么办？**
 登录管理后台，在「按钮设置」对应行点击 PIN 输入框旁的「显示」即可查看已保存的 PIN，也可直接清除或修改。
@@ -548,7 +513,7 @@ node tests/e2e.cjs --screenshots
 容器入口以 root 启动，仅用于创建数据卷挂载点 `/data` 并修正其属主为 `node`，随后通过 `su-exec` 降权为 `node` 用户运行服务。你也可以用 `docker run --user 1000:1000` 直接以非 root 启动已就绪的数据卷。
 
 **Q16：如何更新 GlassDock？**
-再次运行一键脚本（优先拉取新版 GHCR 镜像，失败时回退 Release 镜像包或本地重建镜像并重建容器，数据卷 `glassdock-data` 不变）；或手动执行 `docker pull ghcr.io/ythj/glass-dock:latest` 后重启容器；也可从 [Releases](https://github.com/YTHJ/Glass-dock/releases) 下载新版镜像包 `docker load -i`，或克隆仓库后 `git pull` 再执行对应脚本。更新前建议先执行 `sh deploy/backup.sh` 生成最小备份包。
+再次运行一键脚本（优先拉取新版 GHCR 镜像，失败时回退 Release 镜像包或本地重建镜像并重建容器，数据卷 `glassdock-data` 不变）；或手动执行 `docker pull ghcr.io/ythj/glass-dock:latest` 后重启容器；也可从 [Releases](https://github.com/YTHJ/Glass-dock/releases) 下载新版镜像包 `docker load -i`，或克隆仓库后 `git pull` 再执行对应脚本。更新前建议先在管理后台「配置导出 / 导入」导出配置文件。
 
 **Q17：这个项目会上传我的数据吗？**
 不会。除启用 Bing 每日壁纸时的 `www.bing.com` 请求外，没有任何外部上报、统计或遥测；所有链接、PIN、设置都保存在你自己的 Docker 命名卷 `glassdock-data`（容器内 `/data`）中。
@@ -559,8 +524,8 @@ node tests/e2e.cjs --screenshots
 **Q19：怎么直接 `docker pull`？需要能访问 Docker Hub 吗？**
 执行 `docker pull ghcr.io/ythj/glass-dock:latest` 即可（多架构，amd64 / arm64 自动匹配），不依赖 Docker Hub。若 `ghcr.io` 无法访问，可由一键脚本或手动下载 [GitHub Releases](https://github.com/YTHJ/Glass-dock/releases) 中对应架构的 `glassdock-<版本>-<架构>.tar.gz`，再 `docker load -i` 导入（也可用 `GLASSDOCK_IMAGE_URL` 指向自建镜像包地址）。目前未在 Docker Hub 发布镜像。
 
-**Q20：备份为什么这么小？壁纸会丢吗？**
-备份包只包含 `data.json` 与 `secret.key`（通常几 KB，单个 `.tar.gz`），不包含壁纸：Bing 每日壁纸恢复后会自动重新下载，自定义壁纸需要重新上传。恢复时请使用 `sh deploy/restore.sh <备份包>`，两个文件必须成对恢复。
+**Q20：怎么备份和恢复配置？壁纸会丢吗？**
+登录管理后台 `/admin`，页面底部「配置导出 / 导入」可直接导出或导入 JSON 配置文件（本版本不提供命令行备份脚本）。导出的配置包含按钮（名称 / 链接 / 4 位密码）、按钮风格、毛玻璃参数、访问密码与免密设置、首页访问密码；不包含管理密码、壁纸图片和锁定记录，自定义壁纸请重新上传。Bing 每日壁纸恢复后会自动重新下载。
 
 ## 目录结构
 
@@ -584,12 +549,10 @@ Glass-dock/
 ├── deploy/
 │   ├── install-linux.sh        # Linux 一键部署脚本
 │   ├── install-fnos.sh         # 飞牛 fnOS 一键部署脚本
-│   ├── install-synology.sh     # 群晖 Synology 一键部署脚本
-│   ├── backup.sh               # 最小化备份：仅 data.json + secret.key，单个 tar.gz
-│   └── restore.sh              # 从备份包恢复到命名卷（自动停/启容器）
+│   └── install-synology.sh     # 群晖 Synology 一键部署脚本
 ├── docs/screenshots/           # 真实运行截图（由 E2E 脚本生成）
 ├── tests/
-│   ├── run-tests.mjs           # 43 项接口 / 安全集成测试
+│   ├── run-tests.mjs           # 45 项接口 / 安全集成测试
 │   └── e2e.cjs                 # Playwright 浏览器端到端测试 + 截图生成
 └── LICENSE                     # MIT
 ```

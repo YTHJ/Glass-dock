@@ -1179,6 +1179,89 @@ async function main() {
       savedData = sr3.json().data;
     });
 
+    await test('后台配置导出：返回完整 JSON 附件，且后台页面包含导出/导入按钮', async () => {
+      const page = await admin.get('/admin');
+      assert.equal(page.status, 200);
+      assert.ok(page.text().includes('id="exportCfg"'), '设置页应包含导出配置按钮');
+      assert.ok(page.text().includes('id="importCfg"'), '设置页应包含导入配置按钮');
+
+      const r = await admin.get('/api/admin/config/export');
+      assert.equal(r.status, 200);
+      assert.match(r.headers.get('content-type') || '', /application\/json/);
+      assert.match(r.headers.get('content-disposition') || '', /attachment; filename="glassdock-config-\d{8}-\d{6}\.json"/);
+      assert.equal(r.headers.get('cache-control'), 'no-store');
+      const cfg = r.json();
+      assert.equal(cfg.app, 'glassdock');
+      assert.equal(cfg.type, 'config');
+      assert.equal(cfg.version, 1);
+      assert.equal(cfg.settings.buttonCount, savedData.buttonCount);
+      assert.deepEqual(cfg.settings.buttons.map((b) => b.name), savedData.buttons.map((b) => b.name));
+      assert.deepEqual(cfg.settings.buttons.map((b) => b.url), savedData.buttons.map((b) => b.url));
+      assert.deepEqual(cfg.settings.buttons.map((b) => b.pin), savedData.buttons.map((b) => b.pin));
+      assert.equal(cfg.settings.theme, savedData.theme);
+      assert.deepEqual(cfg.settings.frost, savedData.frost);
+      assert.equal(cfg.settings.access.enabled, savedData.access.enabled);
+      assert.equal(cfg.settings.access.rememberMode, savedData.access.rememberMode);
+      assert.equal(cfg.settings.gate.enabled, savedData.gate.enabled);
+      assert.ok(!JSON.stringify(cfg).includes('passwordHash'), '导出不应包含管理密码哈希');
+      assert.ok(!('records' in cfg.settings), '导出不应包含锁定记录');
+    });
+
+    await test('后台配置导入：覆盖设置并保留壁纸与管理密码；非法配置被拒绝', async () => {
+      const exp = (await admin.get('/api/admin/config/export')).json();
+      const before = (await admin.get('/api/admin/data')).json();
+
+      // 改成一套不同设置
+      const p = basePayload();
+      p.buttons = before.buttons.map((b) => ({ id: b.id, name: b.name, url: b.url, pin: b.pin }));
+      p.wallpaper = { mode: before.wallpaper.mode };
+      p.theme = 'wood';
+      p.frost = { blur: 33, shade: 44 };
+      p.access.maxAttempts = 9;
+      p.gate = { enabled: true, pin: '9876' };
+      let sr = await admin.postJson('/api/admin/settings', clone(p));
+      assert.equal(sr.status, 200, sr.text());
+
+      // 导入之前导出的配置
+      let r = await admin.postJson('/api/admin/config/import', exp);
+      assert.equal(r.status, 200, r.text());
+      const data = r.json().data;
+      assert.equal(data.theme, exp.settings.theme);
+      assert.deepEqual(data.frost, exp.settings.frost);
+      assert.equal(data.gate.enabled, exp.settings.gate.enabled);
+      assert.deepEqual(data.buttons.map((b) => b.name), exp.settings.buttons.map((b) => b.name));
+      assert.deepEqual(data.buttons.map((b) => b.url), exp.settings.buttons.map((b) => b.url));
+      assert.deepEqual(data.buttons.map((b) => b.pin), exp.settings.buttons.map((b) => b.pin));
+      assert.equal(data.wallpaper.mode, before.wallpaper.mode, '导入不应改变壁纸');
+      // 管理密码未被覆盖
+      const c = new Client(base, '198.51.100.90');
+      assert.equal((await c.postJson('/api/admin/login', { password: 'admin1234' })).status, 200);
+
+      // 非法配置：格式 / 版本 / 字段非法均 400，且当前配置不变
+      const badCases = [
+        {},
+        { ...exp, app: 'other' },
+        { ...exp, version: 2 },
+        (() => { const x = clone(exp); x.settings.buttons[0].url = 'javascript:alert(1)'; return x; })(),
+        (() => { const x = clone(exp); x.settings.buttonCount = 11; return x; })(),
+        (() => { const x = clone(exp); x.settings.gate = { enabled: true, pin: '' }; return x; })(),
+        (() => { const x = clone(exp); x.settings.access.rememberMode = '1y'; return x; })(),
+      ];
+      for (const bad of badCases) {
+        const br = await admin.postJson('/api/admin/config/import', bad);
+        assert.equal(br.status, 400, JSON.stringify(bad).slice(0, 80));
+      }
+      const after = (await admin.get('/api/admin/data')).json();
+      assert.deepEqual(after.buttons.map((b) => b.url), exp.settings.buttons.map((b) => b.url));
+      assert.equal(after.theme, exp.settings.theme);
+      assert.deepEqual(after.frost, exp.settings.frost);
+
+      // 未登录不可导出 / 导入
+      const anonC = new Client(base, '203.0.113.77');
+      assert.equal((await anonC.get('/api/admin/config/export')).status, 401);
+      assert.equal((await anonC.postJson('/api/admin/config/import', exp)).status, 401);
+    });
+
     await test('修改管理密码：旧会话失效、新会话有效；旧密码无法登录、新密码可登录', async () => {
       const oldAdminCookie = new Map(admin.cookies);
       const r = await admin.postJson('/api/admin/password', { password: '12345' });

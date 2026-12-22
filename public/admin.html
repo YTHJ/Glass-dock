@@ -195,6 +195,19 @@
     </div>
   </section>
 
+  <section class="panel">
+    <h2>配置导出 / 导入</h2>
+    <div class="row-inline">
+      <button class="btn-sm ghost" id="exportCfg" type="button">导出配置</button>
+      <input type="file" id="importCfgFile" class="file-input" accept="application/json,.json">
+      <label class="file-mock" for="importCfgFile">选择配置文件</label>
+      <span class="file-name" id="importCfgName">未选择文件</span>
+      <button class="btn-sm primary" id="importCfg" type="button">导入配置</button>
+    </div>
+    <p class="status" id="cfgStatus"></p>
+    <p class="hint">导出文件包含按钮（名称 / 链接 / 4 位密码）、按钮风格、毛玻璃参数、访问密码与免密设置、首页访问密码；不包含管理密码、壁纸图片和锁定记录。导入会覆盖当前这些设置，壁纸与登录状态保持不变。</p>
+  </section>
+
   <div class="save-bar">
     <button class="save-btn" id="saveBtn" type="button">保存设置</button>
   </div>
